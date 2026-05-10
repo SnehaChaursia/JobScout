@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>JobScout — AI Job Aggregator | Anakin Hackathon 2026</title>
+<meta name="description" content="AI-powered job aggregator. Search jobs from Naukri, Wellfound & LinkedIn in one place. Upload resume for instant match scoring."/>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔭</text></svg>"/>
+<link rel="stylesheet" href="style.css"/>
+</head>
+<body>
+
+<!-- ═══ NAV ═══ -->
+<nav>
+  <div class="logo" onclick="showView('search')">
+    <div class="logo-icon">🔭</div>
+    Job<span>Scout</span>
+  </div>
+  <div class="nav-tabs">
+    <button class="nav-tab active" onclick="showView('search',this)">Search</button>
+    <button class="nav-tab" onclick="showView('fresh',this)">🔥 Fresh</button>
+    <button class="nav-tab" onclick="showView('company',this)">Company Intel</button>
+  </div>
+  <div class="mode-badge">
+    <div class="mode-dot demo" id="modeDot"></div>
+    <span id="modeText">Connecting...</span>
+  </div>
+</nav>
+
+<!-- ═══ ANAKIN FEATURE RAIL ═══ -->
+<div class="feature-rail">
+  <div class="feature-pill" id="feat-search-api"><span class="fp-dot"></span><span class="fp-label">Job Search</span></div>
+  <div class="feature-pill" id="feat-fresh"><span class="fp-dot"></span><span class="fp-label">Fresh Jobs</span></div>
+  <div class="feature-pill" id="feat-url-scraper"><span class="fp-dot"></span><span class="fp-label">Job Details</span></div>
+  <div class="feature-pill" id="feat-company"><span class="fp-dot"></span><span class="fp-label">Company Intel</span></div>
+  <div class="feature-pill" id="feat-match"><span class="fp-dot"></span><span class="fp-label">Resume Match</span></div>
+</div>
+
+<!-- ═══════════ VIEW: SEARCH ═══════════ -->
+<div class="view active" id="view-search">
+  <div class="hero">
+    <div class="hero-eyebrow">🚀 Powered by Anakin API</div>
+    <h1 class="hero-title">Find your next job<br/><span class="grad">intelligently.</span></h1>
+    <p class="hero-sub">Real-time job aggregation across Naukri, Wellfound & LinkedIn — all in one place.</p>
+    <div class="search-wrap">
+      <input class="search-input" id="searchQuery" placeholder="e.g. Backend engineer Bangalore 25LPA..." onkeydown="if(event.key==='Enter')doSearch()"/>
+      <button class="btn btn-primary" onclick="doSearch()">🔍 Search</button>
+    </div>
+    <div class="resume-select-row">
+      <select class="search-input" id="resumeSelect" onchange="handleResumeSelect(this.value)">
+        <option value="">No saved resume available</option>
+      </select>
+      <input type="file" id="quickResumeFile" accept=".pdf,.txt,.json,application/pdf" style="display:none" onchange="handleQuickResumeUpload(event)"/>
+      <button class="btn btn-secondary" onclick="document.getElementById('quickResumeFile').click()">📄 Upload Resume</button>
+      <button class="btn btn-secondary" onclick="searchWithResume()">🔎 Search best match by resume</button>
+    </div>
+    <div class="quick-tags">
+      <span class="quick-tag" onclick="quickSearch('React developer remote')">⚛ React Dev</span>
+      <span class="quick-tag" onclick="quickSearch('ML engineer Bangalore LLM')">🤖 ML Engineer</span>
+      <span class="quick-tag" onclick="quickSearch('DevOps AWS Kubernetes')">☁ DevOps</span>
+      <span class="quick-tag" onclick="quickSearch('Full stack Node.js React')">⚡ Full Stack</span>
+      <span class="quick-tag" onclick="quickSearch('Product manager startup')">📦 Product</span>
+      <span class="quick-tag" onclick="quickSearch('Data Engineer Spark Python')">📊 Data Eng</span>
+    </div>
+  </div>
+
+  <div style="border-top:1px solid var(--border)">
+    <div class="stats-bar">
+      <div class="stat"><span class="stat-num" id="totalJobs">—</span><span class="stat-label">Jobs found</span></div>
+      <div class="stat"><span class="stat-dot" style="background:#ff6b35"></span><span class="stat-num" id="statNaukri">—</span><span class="stat-label">Naukri</span></div>
+      <div class="stat"><span class="stat-dot" style="background:var(--green)"></span><span class="stat-num" id="statWellfound">—</span><span class="stat-label">Wellfound</span></div>
+      <div class="stat"><span class="stat-dot" style="background:var(--blue)"></span><span class="stat-num" id="statLinkedin">—</span><span class="stat-label">LinkedIn</span></div>
+      <div class="stat"><span class="stat-dot" style="background:#86bc25"></span><span class="stat-num" id="statGlassdoor">—</span><span class="stat-label">Glassdoor</span></div>
+      <div class="stat"><span class="stat-dot" style="background:var(--accent2)"></span><span class="stat-num" id="statOther">—</span><span class="stat-label">ATS / other</span></div>
+      <div class="stat"><span class="live-dot"></span><span class="stat-num" id="statFresh">—</span><span class="stat-label">Fresh today</span></div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div id="searchSummary"></div>
+    <div class="section-header">
+      <span class="section-label">Results</span>
+      <div class="filter-row">
+        <button class="filter-btn active" onclick="filterJobs('all',this)">All</button>
+        <button class="filter-btn" onclick="filterJobs('naukri',this)">Naukri</button>
+        <button class="filter-btn" onclick="filterJobs('wellfound',this)">Wellfound</button>
+        <button class="filter-btn" onclick="filterJobs('linkedin',this)">LinkedIn</button>
+        <button class="filter-btn" onclick="filterJobs('glassdoor',this)">Glassdoor</button>
+        <button class="filter-btn" onclick="filterJobs('cutshort',this)">Cutshort</button>
+        <button class="filter-btn" onclick="filterJobs('instahyre',this)">Instahyre</button>
+        <button class="filter-btn" onclick="filterJobs('ats',this)">Lever/Greenhouse</button>
+        <button class="filter-btn" onclick="filterJobs('fresh',this)">🔥 Fresh</button>
+      </div>
+    </div>
+    <div class="loading" id="searchLoading"><div class="spinner"></div> Fetching jobs via Anakin...</div>
+    <div class="jobs-list" id="jobsList"></div>
+
+    <!-- Inline Detail Panel -->
+    <div class="detail-panel" id="detailPanel">
+      <div class="detail-tabs">
+        <button class="detail-tab active" onclick="switchDetailTab('jd',this)">📄 Job Details</button>
+        <button class="detail-tab" onclick="switchDetailTab('company',this)">🏢 Company Intel</button>
+        <button class="detail-tab" onclick="switchDetailTab('match',this)">🤖 Resume Match</button>
+      </div>
+      <div class="detail-content active" id="dtab-jd"></div>
+      <div class="detail-content" id="dtab-company"></div>
+      <div class="detail-content" id="dtab-match"></div>
+      <div style="text-align:right;margin-top:1rem">
+        <button class="btn btn-secondary btn-sm" onclick="closeDetail()">✕ Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════ VIEW: FRESH JOBS ═══════════ -->
+<div class="view" id="view-fresh">
+  <div class="hero">
+    <div class="hero-eyebrow">🔥 Anakin Search API</div>
+    <h1 class="hero-title">Posted in the<br/><span class="grad">last few hours.</span></h1>
+    <p class="hero-sub">Anakin's Search API polls job sites every 30 minutes for the freshest postings.</p>
+    <div class="search-wrap">
+      <input class="search-input" id="freshRole" placeholder="Role e.g. Backend engineer, Data Scientist..." onkeydown="if(event.key==='Enter')doFreshSearch()"/>
+      <button class="btn btn-primary" onclick="doFreshSearch()">⚡ Get Fresh Jobs</button>
+    </div>
+  </div>
+  <div class="main">
+    <div class="fresh-hero-sub"><span class="live-dot"></span><span>Live job feed</span></div>
+    <div class="loading" id="freshLoading"><div class="spinner"></div> Anakin Search API querying fresh postings...</div>
+    <div class="jobs-list" id="freshJobs"></div>
+  </div>
+</div>
+
+<!-- ═══════════ VIEW: COMPANY INTEL ═══════════ -->
+<div class="view" id="view-company">
+  <div class="hero">
+    <div class="hero-eyebrow">🏢 Anakin Crawl</div>
+    <h1 class="hero-title">Know before<br/><span class="grad">you apply.</span></h1>
+    <p class="hero-sub">Anakin crawls company websites to extract culture, tech stack, funding, and insider pros/cons.</p>
+    <div class="search-wrap company-search-wrap">
+      <input class="search-input" id="companyInput" placeholder="Company name or URL e.g. CRED, cred.club..." autocomplete="off" oninput="showCompanySuggestions()" onfocus="showCompanySuggestions()" onblur="setTimeout(hideCompanySuggestions,120)" onkeydown="handleCompanyKey(event)"/>
+      <button class="btn btn-primary" onclick="lookupCompany()">🏢 Analyze</button>
+      <div class="company-suggestions" id="companySuggestions"></div>
+    </div>
+    <div class="quick-tags">
+      <span class="quick-tag" onclick="lookupCompanyByName('Razorpay')">Razorpay</span>
+      <span class="quick-tag" onclick="lookupCompanyByName('Swiggy')">Swiggy</span>
+      <span class="quick-tag" onclick="lookupCompanyByName('CRED')">CRED</span>
+      <span class="quick-tag" onclick="lookupCompanyByName('Zepto')">Zepto</span>
+      <span class="quick-tag" onclick="lookupCompanyByName('PhonePe')">PhonePe</span>
+    </div>
+  </div>
+  <div class="main">
+    <div class="loading" id="companyLoading"><div class="spinner"></div> Anakin crawling company website...</div>
+    <div id="companyResult"></div>
+  </div>
+</div>
+
+<!-- ═══ TOAST CONTAINER ═══ -->
+<div class="toast-container" id="toastContainer"></div>
+
+<script src="app.js"></script>
+<script>
+// Company Intel standalone view
+const COMPANY_SUGGESTIONS = [
+  'Razorpay', 'Swiggy', 'CRED', 'Zepto', 'PhonePe', 'Zomato', 'Flipkart',
+  'Meesho', 'Groww', 'Dream11', 'Paytm', 'Freshworks', 'Postman', 'Zoho'
+];
+let companySuggestTimer = null;
+let companySuggestRun = 0;
+
+function escapeHtml(value) {
+  const div = document.createElement('div');
+  div.textContent = String(value || '');
+  return div.innerHTML;
+}
+
+function isCompanyUrl(value) {
+  const v = String(value || '').trim();
+  return /^https?:\/\//i.test(v) || /^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(v);
+}
+
+function normalizeCompanyInput(value) {
+  return String(value || '').trim().replace(/\s+/g, ' ');
+}
+
+function companyPayload(value) {
+  const cleaned = normalizeCompanyInput(value);
+  return isCompanyUrl(cleaned) ? { companyUrl: cleaned } : { companyName: cleaned };
+}
+
+function handleCompanyKey(event) {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    lookupCompany();
+  }
+  if (event.key === 'Escape') hideCompanySuggestions();
+}
+
+function renderCompanySuggestionButtons(items) {
+  const box = document.getElementById('companySuggestions');
+  box.innerHTML = '';
+  items.forEach(item => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.innerHTML = `<span>${escapeHtml(item.label)}</span>${item.source ? `<small>${escapeHtml(item.source)}</small>` : ''}`;
+    button.addEventListener('mousedown', event => {
+      event.preventDefault();
+      lookupCompanyByName(item.value, item.label);
+    });
+    box.appendChild(button);
+  });
+  box.classList.toggle('show', items.length > 0);
+}
+
+function showCompanySuggestions() {
+  const box = document.getElementById('companySuggestions');
+  const raw = document.getElementById('companyInput').value;
+  const query = normalizeCompanyInput(raw).toLowerCase();
+  const matches = COMPANY_SUGGESTIONS
+    .filter(name => !query || name.toLowerCase().includes(query))
+    .slice(0, 6);
+
+  if (raw.trim() && isCompanyUrl(raw)) {
+    renderCompanySuggestionButtons([{ label: `Scrape URL: ${raw}`, value: raw, source: 'direct URL' }]);
+    return;
+  }
+
+  const localItems = matches.map(name => ({ label: name, value: name, source: 'popular' }));
+  if (!matches.length) {
+    renderCompanySuggestionButtons(raw.trim() ? [{ label: `Search Anakin for: ${raw}`, value: raw, source: 'semantic search' }] : []);
+  } else {
+    renderCompanySuggestionButtons(localItems);
+  }
+
+  clearTimeout(companySuggestTimer);
+  if (query.length < 2) return;
+
+  const run = ++companySuggestRun;
+  companySuggestTimer = setTimeout(async () => {
+    const data = await apiFetch(`/api/company/suggest?q=${encodeURIComponent(query)}`);
+    if (run !== companySuggestRun || data?.error || !Array.isArray(data?.suggestions)) return;
+
+    const remoteItems = data.suggestions.map(item => ({
+      label: item.name,
+      value: item.url || item.name,
+      source: item.source || ''
+    }));
+    const seen = new Set();
+    const merged = [...localItems, ...remoteItems].filter(item => {
+      const key = `${item.label}:${item.value}`.toLowerCase();
+      if (!item.label || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 8);
+
+    renderCompanySuggestionButtons(
+      merged.length ? merged : [{ label: `Search Anakin for: ${raw}`, value: raw, source: 'semantic search' }]
+    );
+  }, 350);
+}
+
+function hideCompanySuggestions() {
+  document.getElementById('companySuggestions').classList.remove('show');
+}
+
+function lookupCompany() {
+  const name = normalizeCompanyInput(document.getElementById('companyInput').value);
+  if (!name) return;
+  lookupCompanyByName(name);
+}
+
+async function lookupCompanyByName(name, displayName = name) {
+  const cleaned = normalizeCompanyInput(name);
+  const label = normalizeCompanyInput(displayName);
+  document.getElementById('companyInput').value = label || cleaned;
+  hideCompanySuggestions();
+  markFeature('company');
+  markFeature('url-scraper');
+  showLoading('companyLoading');
+  document.getElementById('companyResult').innerHTML = '';
+  const data = await apiFetch('/api/company', 'POST', companyPayload(cleaned));
+  hideLoading('companyLoading');
+  if (!data) { document.getElementById('companyResult').innerHTML = `<div class="empty"><span class="empty-icon">🏢</span><p>Could not load company data.</p></div>`; return; }
+  markFeature('company');
+  document.getElementById('companyResult').innerHTML = renderCompanyIntelHtml(data, label || cleaned);
+}
+</script>
+</body>
+</html>
