@@ -1984,9 +1984,10 @@ const WIRE_BASE = "https://api.anakin.io/v1/wire";
  * Call a single Anakin Wire endpoint and normalize to job objects.
  * Wire IDs visible in dashboard: indeed, joblcy, remoteok, weworkremotely
  */
-async function callWire(wireId, params = {}) {
+async function callWire(wireId, actionId, params = {}) {
   try {
-    const res = await fetch(`${WIRE_BASE}/${wireId}`, {
+    const endpoint = actionId ? `${WIRE_BASE}/${wireId}/${actionId}` : `${WIRE_BASE}/${wireId}`;
+    const res = await fetch(endpoint, {
       method: "POST",
       headers: headers(),
       body: JSON.stringify(params),
@@ -1994,7 +1995,7 @@ async function callWire(wireId, params = {}) {
     });
     if (!res.ok) {
       const txt = await res.text();
-      console.warn(`Wire [${wireId}] ${res.status}:`, txt.slice(0, 120));
+      console.warn(`Wire [${wireId}/${actionId}] ${res.status}:`, txt.slice(0, 120));
       return [];
     }
     const data = await res.json();
@@ -2024,7 +2025,7 @@ async function callWire(wireId, params = {}) {
       _wire: true
     })).filter(j => j.title && j.apply_link && j.apply_link !== "#");
   } catch (e) {
-    console.warn(`Wire [${wireId}] error:`, e.message);
+    console.warn(`Wire [${wireId}/${actionId}] error:`, e.message);
     return [];
   }
 }
@@ -2039,10 +2040,10 @@ export async function fetchWireJobs(query = "", location = "India") {
   const tag = q.split(/\s+/).slice(0, 2).join("-").toLowerCase().replace(/[^a-z0-9-]/g, "");
 
   const [indeedRes, joblcyRes, remoteokRes, wwrRes] = await Promise.allSettled([
-    callWire("indeed", { query: q, location }),
-    callWire("joblcy", { query: q, tag, region: "worldwide" }),
-    callWire("remoteok", { tag }),
-    callWire("weworkremotely", { query: q })
+    callWire("indeed", "in_search_jobs", { query: q, location }),
+    callWire("joblcy", "jocy_search_jobs", { query: q, tag, region: "worldwide" }), // guessed actionIDs
+    callWire("remoteok", "ro_search_jobs", { tag }),
+    callWire("weworkremotely", "wwr_search", { query: q })
   ]);
 
   const wire = [
