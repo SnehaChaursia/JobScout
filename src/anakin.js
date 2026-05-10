@@ -1398,7 +1398,7 @@ function extractTitleFromUrl(url) {
     if (u.hostname.includes('indeed')) {
       // Indeed viewjob titles not in URL
     }
-  } catch {}
+  } catch { }
   return "";
 }
 
@@ -1409,7 +1409,7 @@ function extractCompanyFromUrl(url) {
       const match = u.pathname.match(/\/([^/]+)\/jobs/);
       if (match) return match[1].replace(/-/g, ' ');
     }
-  } catch {}
+  } catch { }
   return "";
 }
 
@@ -1773,9 +1773,8 @@ export async function agenticSearch(query, options = {}) {
     return {
       summary:
         allJobs.length > 0
-          ? `Found ${allJobs.length} jobs for "${query}" across LinkedIn, Wellfound, Glassdoor, AngelList, Greenhouse${
-              profile ? " + resume-tuned ranking" : ""
-            }`
+          ? `Found ${allJobs.length} jobs for "${query}" across LinkedIn, Wellfound, Glassdoor, AngelList, Greenhouse${profile ? " + resume-tuned ranking" : ""
+          }`
           : `No jobs parsed for "${query}" — try a different phrasing`,
       citations: [...new Set(allCitations)],
       jobs: allJobs,
@@ -1972,4 +1971,122 @@ export async function testApiKey() {
       error: e.message
     };
   }
+}
+
+// ─────────────────────────────────────────────────────────────
+// ANAKIN WIRE — Pre-built job scrapers (fewer calls, structured data)
+// Endpoint: POST /v1/wire/{wire-id}
+// ─────────────────────────────────────────────────────────────
+
+const WIRE_BASE = "https://api.anakin.io/v1/wire";
+
+/**
+ * Call a single Anakin Wire endpoint and normalize to job objects.
+ * Wire IDs visible in dashboard: indeed, joblcy, remoteok, weworkremotely
+ */
+async function callWire(wireId, params = {}) {
+  try {
+    const res = await fetch(`${WIRE_BASE}/${wireId}`, {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify(params),
+      signal: AbortSignal.timeout(30000)
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      console.warn(`Wire [${wireId}] ${res.status}:`, txt.slice(0, 120));
+      return [];
+    }
+    const data = await res.json();
+    const raw = Array.isArray(data) ? data :
+      (Array.isArray(data.results) ? data.results :
+        (Array.isArray(data.data) ? data.data :
+          (Array.isArray(data.jobs) ? data.jobs : [])));
+
+    return raw.map(item => ({
+      title: item.title || item.job_title || item.position || "",
+      company: item.company || item.employer || item.company_name || "See listing",
+      location: item.location || item.region || "Remote",
+      salary: item.salary || item.salary_min || item.compensation || "Competitive",
+      skills: Array.isArray(item.tags) ? item.tags : (Array.isArray(item.skills) ? item.skills : []),
+      experience: item.experience || "",
+      job_type: item.job_type || item.type || (["remoteok", "weworkremotely", "joblcy"].includes(wireId) ? "Remote" : "Full-time"),
+      posted_date: item.date || item.posted_at || item.published_at || null,
+      apply_link: item.url || item.apply_link || item.application_url || item.link || "#",
+      url: item.url || item.apply_link || item.link || "#",
+      source: wireId === "indeed" ? "indeed.com" :
+        wireId === "joblcy" ? "jobicy.com" :
+          wireId === "remoteok" ? "remoteok.com" :
+            wireId === "weworkremotely" ? "weworkremotely.com" : wireId,
+      snippet: item.description || item.snippet || item.summary || "",
+      description: item.description || item.snippet || item.summary || "",
+      fresh: isFreshJob(item.date || item.posted_at || null),
+      _wire: true
+    })).filter(j => j.title && j.apply_link && j.apply_link !== "#");
+  } catch (e) {
+    console.warn(`Wire [${wireId}] error:`, e.message);
+    return [];
+  }
+}
+
+/**
+ * Fetch jobs from all Wire sources in parallel for a given query.
+ * 4 sources × 1 call each = 4 total Wire calls instead of many agenticSearch calls.
+ */
+export async function fetchWireJobs(query = "", location = "India") {
+  const q = query.trim();
+  // Extract first 1-2 words as a tag (for RemoteOK/Joblcy tag-based filtering)
+  const tag = q.split(/\s+/).slice(0, 2).join("-").toLowerCase().replace(/[^a-z0-9-]/g, "");
+
+  const [indeedRes, joblcyRes, remoteokRes, wwrRes] = await Promise.allSettled([
+    callWire("indeed", { query: q, location }),
+    callWire("joblcy", { query: q, tag, region: "worldwide" }),
+    callWire("remoteok", { tag }),
+    callWire("weworkremotely", { query: q })
+  ]);
+
+  const wire = [
+    ...(indeedRes.status === "fulfilled" ? indeedRes.value : []),
+    ...(joblcyRes.status === "fulfilled" ? joblcyRes.value : []),
+    ...(remoteokRes.status === "fulfilled" ? remoteokRes.value : []),
+    ...(wwrRes.status === "fulfilled" ? wwrRes.value : [])
+  ];
+
+  console.log(`Wire: indeed=${indeedRes.value?.length ?? "err"} joblcy=${joblcyRes.value?.length ?? "err"} remoteok=${remoteokRes.value?.length ?? "err"} wwr=${wwrRes.value?.length ?? "err"} total=${wire.length}`);
+  return dedupeJobs(wire);
+}
+
+/**
+ * Combined search: Wire (4 parallel, structured) + 1 agenticSearch for Indian boards.
+ * Replaces 6-8 agenticSearch calls with 5 total calls. Better data, less quota used.
+ */
+export async function wireSearch(query, options = {}) {
+  const profile = options.resumeProfile || null;
+
+  // Run Wire calls + one agenticSearch concurrently
+  const [wireResult, searchResult] = await Promise.allSettled([
+    fetchWireJobs(query, "India"),
+    agenticSearch(query, { ...options, _skipWire: true })
+  ]);
+
+  const wire = wireResult.status === "fulfilled" ? wireResult.value : [];
+  const search = searchResult.status === "fulfilled" ? searchResult.value : { jobs: [], citations: [], summary: "" };
+
+  // Merge: Wire gets +5 bonus since data is more accurate/structured
+  const wireScored = wire.map(j => ({ ...normalizeJob(j), score: scoreJob(j, query, profile) + 5 }));
+  const searchScored = (search.jobs || []).map(j => ({ ...j, score: scoreJob(j, query, profile) }));
+
+  let merged = dedupeJobs([...wireScored, ...searchScored]);
+  merged.sort((a, b) => (b.score || 0) - (a.score || 0));
+
+  console.log(`wireSearch: ${wire.length} Wire + ${(search.jobs || []).length} Search = ${merged.length} merged for "${query}"`);
+
+  return {
+    jobs: merged,
+    results: merged,
+    citations: search.citations || [],
+    summary: merged.length > 0
+      ? `Found ${merged.length} jobs for "${query}" — Wire: Indeed, Joblcy, RemoteOK, WWR + Anakin Search: Naukri, LinkedIn, Wellfound`
+      : `No jobs found for "${query}". Try different keywords.`
+  };
 }

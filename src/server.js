@@ -16,6 +16,8 @@ import {
   scrapeCompanyUrl,
   fetchCompanyPageText,
   agenticSearch,
+  wireSearch,
+  fetchWireJobs,
   crawlCompany,
   normalizeCompanySearchName,
   searchCompanyWebsite,
@@ -314,7 +316,9 @@ app.post("/api/search", async (req, res) => {
       }
     }
 
-    const result = await agenticSearch(query, { resumeProfile: profile });
+    // wireSearch = 4 Wire sources (Indeed/Joblcy/RemoteOK/WWR) + 1 agenticSearch (Naukri/LinkedIn/Wellfound)
+    // This replaces 6-8 agenticSearch calls, saving API quota significantly
+    const result = await wireSearch(query, { resumeProfile: profile });
     let jobs = cleanJobs(result.jobs || result.results || []);
 
     if (resume && groqOk && jobs.length) {
@@ -345,7 +349,7 @@ app.post("/api/discover", async (req, res) => {
 
     const { site = "naukri.com", role = "software engineer" } = req.body;
 
-    const wide = await agenticSearch(`${role} jobs India hiring`, {});
+    const wide = await wireSearch(`${role} jobs India hiring`, {});
     let jobs = cleanJobs(wide.jobs || []);
 
     if (jobs.length < 10 && process.env.ANAKIN_ENABLE_SCRAPE === "true") {
