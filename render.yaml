@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: jobscout
+    runtime: node
+    buildCommand: npm install
+    startCommand: npm start
+    plan: free
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: GROQ_API_KEY
+        sync: false
+      - key: ANAKIN_API_KEY
+        sync: false
